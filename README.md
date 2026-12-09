@@ -28,6 +28,7 @@ CallGate provides programmatic control of phone calls through a REST API, specif
     - [CORS Error Resolution](#cors-error-resolution)
   - [🌐 Related Projects](#-related-projects)
   - [📌 Project Status](#-project-status)
+  - [🗺️ Roadmap](#️-roadmap)
   - [🤝 Contributing](#-contributing)
   - [📜 License](#-license)
 
@@ -107,6 +108,37 @@ curl -X POST \
 - `400 Bad Request`: Invalid USSD code format
 - `401 Unauthorized`: Invalid credentials
 - `500 Internal Server Error`: USSD execution failed
+
+#### Execute USSD Code and Get the Reply
+
+Requires Android 8.0 or above. Sends the code silently (no dialer screen) and returns the network's reply text. Write the code as-is; `#` needs no encoding in the JSON body.
+
+```http
+POST /ussd
+```
+
+```bash
+curl -X POST \
+  -u "username:password" \
+  -H "Content-Type: application/json" \
+  -d '{"code": "*123#"}' \
+  http://device-ip:8084/api/v1/ussd
+```
+
+```json
+{ "code": "*123#", "response": "Your balance is ..." }
+```
+
+Only single-shot codes are supported: if the network answers with a menu that expects further input, Android reports a failure. The request uses the default SIM.
+
+**Responses:**
+
+- `200 OK`: Reply received, see `response`
+- `400 Bad Request`: Invalid USSD code format
+- `401 Unauthorized`: Invalid credentials
+- `501 Not Implemented`: Android version below 8.0
+- `502 Bad Gateway`: Network or device rejected the request; `failureCode` is `-1` (failed) or `-2` (service unavailable)
+- `504 Gateway Timeout`: No reply within 30 seconds; the code may still have been processed
 
 #### End Active Call
 
@@ -220,6 +252,15 @@ The app is currently in **active development** and **not ready for production us
 **Version Warning**  
 ⚠️ API may change in minor versions during 0.x phase
 
+## 🗺️ Roadmap
+
+USSD requests can change state on the operator's side (subscriptions, transfers), so a timed-out request must not lead to a duplicate operation. Planned:
+
+- [ ] Configurable USSD timeout: globally in the app settings and per request (e.g. `?timeout=30`)
+- [ ] Asynchronous USSD requests: client-generated request ID, stored result, and a `GET` endpoint to check the status
+- [ ] Webhook events for USSD results
+- [ ] Combined mode: answer synchronously when the reply arrives within the timeout, otherwise switch to asynchronous and return `202 Accepted`
+
 ## 🤝 Contributing
 
 We welcome contributions! Please:
@@ -232,7 +273,8 @@ We welcome contributions! Please:
 
 **Areas for Contribution:**
 
-- USSD response handling - Currently the app can send USSD codes but doesn't receive or process the responses. If you're interested in implementing this feature, your contributions would be greatly appreciated!
+- Interactive USSD sessions - The app returns the reply to single-shot USSD codes, but cannot answer menus or prompts. If you're interested in implementing this feature, your contributions would be greatly appreciated!
+- Anything from the [Roadmap](#️-roadmap)
 
 ## 📜 License
 
