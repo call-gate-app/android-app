@@ -15,6 +15,7 @@ import app.callgate.android.extensions.configure
 import app.callgate.android.extensions.description
 import app.callgate.android.modules.notifications.NotificationsService
 import app.callgate.android.modules.server.routes.CallsRoutes
+import app.callgate.android.modules.server.routes.UssdRoutes
 import app.callgate.android.modules.server.routes.WebhooksRoutes
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.toHttpDate
@@ -116,6 +117,9 @@ class WebService : Service() {
                     route("/api/v1") {
                         route("/calls") {
                             CallsRoutes().register(this)
+                        }
+                        route("/ussd") {
+                            UssdRoutes().register(this)
                         }
                         route("/webhooks") {
                             WebhooksRoutes(get()).register(this)

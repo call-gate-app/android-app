@@ -16,11 +16,16 @@ CallGate provides programmatic control of phone calls through a REST API, specif
   - [🚀 Core API Usage](#-core-api-usage)
     - [📞 Call Management](#-call-management)
       - [Start Call](#start-call)
-      - [Execute USSD Code](#execute-ussd-code)
+      - [Execute USSD Code through Android](#execute-ussd-code-through-android)
+      - [Execute USSD Code and Get the Reply](#execute-ussd-code-and-get-the-reply)
       - [End Active Call](#end-active-call)
+  - [Configuration](#configuration)
+    - [Application Configuration](#application-configuration)
+    - [`requests.http` / REST Client](#requestshttp--rest-client)
+    - [Release Build Signing](#release-build-signing)
   - [📡 Webhook System](#-webhook-system)
     - [Events](#events)
-    - [Configuration](#configuration)
+    - [Webhook Configuration](#webhook-configuration)
     - [Example Payload](#example-payload)
     - [SMSGate Compatibility](#smsgate-compatibility)
   - [🔒 Security Best Practices](#-security-best-practices)
@@ -28,13 +33,14 @@ CallGate provides programmatic control of phone calls through a REST API, specif
     - [CORS Error Resolution](#cors-error-resolution)
   - [🌐 Related Projects](#-related-projects)
   - [📌 Project Status](#-project-status)
+  - [🗺️ Roadmap](#️-roadmap)
   - [🤝 Contributing](#-contributing)
   - [📜 License](#-license)
 
 ## 🌟 Features
 
 - 📲 Call control via HTTP API
-- 📞 USSD support (send-only, no response handling)
+- 📞 USSD support + single-shot replies on Android 8.0+
 - 📡 Real-time webhook notifications
 - 🔒 Basic authentication protection
 - 📶 Local server operation (no internet required)
@@ -44,8 +50,10 @@ CallGate provides programmatic control of phone calls through a REST API, specif
 
 ### Prerequisites
 
-- Android device with SIM card
+- Android device with telephony support and a SIM card
 - Network access to the device
+- Android 8.0 or above for silent single-shot USSD replies
+- Required phone permissions granted when starting the server
 
 ### Installation
 
@@ -53,8 +61,8 @@ CallGate provides programmatic control of phone calls through a REST API, specif
 2. Install and launch the app
 3. Tap "Offline" to start server → Status bar icon appears
 4. **First Steps:**
-    - Settings → Server to view credentials
-    - Change the random password to something secure, if necessary
+    - Settings → Server… to view credentials
+    - Change the randomly generated password to something secure, if necessary
 
 ## 🚀 Core API Usage
 
@@ -78,12 +86,12 @@ curl -X POST \
 
 **Responses:**
 
-- `200 OK`: Call initiated
-- `400 Bad Request`: Invalid number format
+- `200 OK`: Call intent handed to Android; call connection is not confirmed
+- `400 Bad Request`: Malformed request
 - `401 Unauthorized`: Invalid credentials
-- `500 Internal Server Error`: Call failed
+- `500 Internal Server Error`: Call intent could not be launched
 
-#### Execute USSD Code
+#### Execute USSD Code through Android
 
 To execute a USSD code, use the same `/calls` endpoint but provide the USSD code in the `phoneNumber` field, just like in the standard phone app.
 
@@ -99,14 +107,45 @@ curl -X POST \
   http://device-ip:8084/api/v1/calls
 ```
 
-**Important Note:** In the current version of the app, executing a USSD code via the API does not return any results. The API will respond with `200 OK` if the USSD code was successfully sent to the network, but you will not receive the USSD response (e.g., balance information).
+**Important Note:** This uses Android `ACTION_CALL` and does not return any USSD result. `200 OK` means the call intent was handed to Android, not that a code was sent, a call connected, or a reply was received. Whether Android or the carrier accepts a particular USSD-style `phoneNumber` is not checked by CallGate. Use `POST /ussd` for silent single-shot USSD with a verified format and a reply.
 
 **Responses:**
 
-- `200 OK`: USSD code sent successfully (but no result returned)
+- `200 OK`: Call intent handed to Android (no USSD result returned)
+- `400 Bad Request`: Malformed request
+- `401 Unauthorized`: Invalid credentials
+- `500 Internal Server Error`: Call intent could not be launched
+
+#### Execute USSD Code and Get the Reply
+
+Requires Android 8.0 or above. Sends the code silently (no dialer screen) and returns the network's reply text. Write the code as-is; `#` needs no encoding in the JSON body.
+
+```http
+POST /ussd
+```
+
+```bash
+curl -X POST \
+  -u "username:password" \
+  -H "Content-Type: application/json" \
+  -d '{"code": "*123#"}' \
+  http://device-ip:8084/api/v1/ussd
+```
+
+```json
+{ "code": "*123#", "response": "Your balance is ..." }
+```
+
+Only single-shot codes are supported: if the network answers with a menu that expects further input, Android reports a failure. The request uses the default SIM.
+
+**Responses:**
+
+- `200 OK`: Reply received, see `response`
 - `400 Bad Request`: Invalid USSD code format
 - `401 Unauthorized`: Invalid credentials
-- `500 Internal Server Error`: USSD execution failed
+- `501 Not Implemented`: Android version below 8.0
+- `502 Bad Gateway`: Network or device rejected the request; `failureCode` is `-1` (failed) or `-2` (service unavailable)
+- `504 Gateway Timeout`: No reply within 30 seconds; the code may still have been processed
 
 #### End Active Call
 
@@ -126,6 +165,59 @@ curl -X DELETE \
 - `404 Not Found`: No ringing or active call
 - `500 Internal Server Error`: Termination failed
 
+## Configuration
+
+### Application Configuration
+
+CallGate uses in-app settings; it does not read a root `.env` file. Settings marked restart-required take effect after restarting the server.
+
+**Settings → Server…**
+
+| Setting           | Purpose                          | Default / verified value                          |
+| ----------------- | -------------------------------- | ------------------------------------------------- |
+| `server.port`     | HTTP server port                 | `8084`                                            |
+| `server.username` | HTTP Basic authentication name   | `call`                                            |
+| `server.password` | HTTP Basic authentication secret | Randomly generated if unset; shown on Home screen |
+
+The API base URL is `http://<device-ip>:8084/api/v1`; replace `8084` with `server.port` when changed. Credentials are also shown on the Home screen. Change the generated password to a strong secret if necessary.
+
+**Settings → Webhooks** includes `webhooks.internet_required`, `webhooks.retry_count`, and `webhooks.signing_key`. Retry counts and signing keys are app settings, not `.env.example` entries.
+
+### `requests.http` / REST Client
+
+[`.env.example`](.env.example) is a secrets-free template. Copy its `CALLGATE__*` entries to a root `.env` for VS Code REST Client, then fill in real values. `.env` is gitignored; never commit real credentials. Adding entries to root `.env` alone does not configure Gradle.
+
+| Variable             | Purpose                                                |
+| -------------------- | ------------------------------------------------------ |
+| `CALLGATE__BASE_URL` | Base URL for `requests.http`; includes `/api/v1`       |
+| `CALLGATE__USERNAME` | HTTP Basic authentication username                     |
+| `CALLGATE__PASSWORD` | HTTP Basic authentication password; secret placeholder |
+| `CALLGATE__PHONE`    | Phone number for call tests                            |
+| `CALLGATE__USSD`     | USSD code for dialer and single-shot tests             |
+
+`CALLGATE__USSD` for `POST /ussd` must match `^[*#][0-9*#]*#$`. `POST /calls` uses Android `ACTION_CALL`, not the silent `POST /ussd` API. `CALLGATE__PHONE` is only needed for call samples. `CALLGATE__BASE_URL`, `CALLGATE__USERNAME`, and `CALLGATE__PASSWORD` are needed for authenticated API requests; `CALLGATE__PASSWORD` must contain the actual app password.
+
+### Release Build Signing
+
+Release builds require `app/keystore.jks`, which is gitignored. Export these environment variables in the shell or configure them in CI; `.env` inclusion alone does not load them into Gradle.
+
+| Variable                 | Purpose                      |
+| ------------------------ | ---------------------------- |
+| `SIGNING_KEY_ALIAS`      | Release key alias            |
+| `SIGNING_KEY_PASSWORD`   | Release key password; secret |
+| `SIGNING_STORE_PASSWORD` | Keystore password; secret    |
+
+```bash
+export SIGNING_KEY_ALIAS=change-me
+export SIGNING_KEY_PASSWORD=change-me
+export SIGNING_STORE_PASSWORD=change-me
+./gradlew assembleRelease
+# or
+./gradlew bundleRelease
+```
+
+Replace placeholders with real values only in your shell or secret store. Keep `SIGNING_KEY_PASSWORD`, `SIGNING_STORE_PASSWORD`, keystore contents, `.env`, and `local.properties` out of commits.
+
 ## 📡 Webhook System
 
 ### Events
@@ -136,13 +228,13 @@ curl -X DELETE \
 | `call:started` | Call connected    |
 | `call:ended`   | Call terminated   |
 
-### Configuration
+### Webhook Configuration
 
-**Base URL:** `http://<device-ip>:8084/api/v1/webhooks`
+**Base URL:** `http://<device-ip>:8084/api/v1`
 
 | Method | Endpoint         | Description               |
 | ------ | ---------------- | ------------------------- |
-| POST   | `/`              | Create or replace webhook |
+| POST   | `/webhooks`      | Create or replace webhook |
 | GET    | `/webhooks`      | Retrieve all webhooks     |
 | DELETE | `/webhooks/{id}` | Delete a specific webhook |
 
@@ -167,8 +259,11 @@ curl -X DELETE \
 
 **Requirements:**
 
-- Valid SSL certificate on receiver
 - Receiver accessible from device
+- Receiver URL starts with `https://`, or `http://127.0.0.1` for loopback-only HTTP
+- Valid SSL certificate on receiver for remote HTTPS
+
+Webhook bodies contain `id`, `webhookId`, `event`, `deviceId`, and `payload`. `id` is optional when registering: omit it to create with a generated id, or provide an existing `id` to replace that webhook.
 
 ### Example Payload
 
@@ -188,10 +283,10 @@ curl -X DELETE \
 
 ✅ Uses the same webhook request structure and signing mechanism as [SMSGate webhooks](https://docs.sms-gate.app/features/webhooks/)
 
-⚠️ Key differences:
-
-- Linear retry policy (vs exponential backoff)
-- Max 1 retry attempt by default (call events expire quickly)
+- Requests include `X-Signature` and `X-Timestamp`.
+- `X-Signature` is hexadecimal HMAC-SHA256 over `body + timestamp`, using the app's webhook signing key; `X-Timestamp` is Unix time in seconds.
+- Verify the signature against the **raw request body** before parsing JSON.
+- Both CallGate and SMSGate use exponential backoff; retry-count settings are app-specific.
 
 ## 🔒 Security Best Practices
 
@@ -220,6 +315,15 @@ The app is currently in **active development** and **not ready for production us
 **Version Warning**  
 ⚠️ API may change in minor versions during 0.x phase
 
+## 🗺️ Roadmap
+
+USSD requests can change state on the operator's side (subscriptions, transfers), so a timed-out request must not lead to a duplicate operation. Planned:
+
+- [ ] Configurable USSD timeout: globally in the app settings and per request (e.g. `?timeout=30`)
+- [ ] Asynchronous USSD requests: client-generated request ID, stored result, and a `GET` endpoint to check the status
+- [ ] Webhook events for USSD results
+- [ ] Combined mode: answer synchronously when the reply arrives within the timeout, otherwise switch to asynchronous and return `202 Accepted`
+
 ## 🤝 Contributing
 
 We welcome contributions! Please:
@@ -232,7 +336,8 @@ We welcome contributions! Please:
 
 **Areas for Contribution:**
 
-- USSD response handling - Currently the app can send USSD codes but doesn't receive or process the responses. If you're interested in implementing this feature, your contributions would be greatly appreciated!
+- Interactive USSD sessions - The app returns the reply to single-shot USSD codes, but cannot answer menus or prompts. If you're interested in implementing this feature, your contributions would be greatly appreciated!
+- Anything from the [Roadmap](#️-roadmap)
 
 ## 📜 License
 
