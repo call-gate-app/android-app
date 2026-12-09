@@ -1,0 +1,79 @@
+@baseUrl = {{$dotenv CALLGATE__BASE_URL}}
+@username = {{$dotenv CALLGATE__USERNAME}}
+@password = {{$dotenv CALLGATE__PASSWORD}}
+@phoneNumber = {{$dotenv CALLGATE__PHONE}}
+@ussdCode = {{$dotenv CALLGATE__USSD}}
+@webhookUrl = https://your-server.com/webhook
+
+### Start a phone call
+# @name startCall
+# WARNING: Initiates a real call. Use a test device and number.
+POST {{baseUrl}}/calls
+Authorization: Basic {{username}} {{password}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "call": {
+    "phoneNumber": "{{phoneNumber}}"
+  }
+}
+
+### Execute USSD code through the dialer
+# @name startUssdCall
+# WARNING: Sends a carrier-specific USSD command. Use a known test command.
+POST {{baseUrl}}/calls
+Authorization: Basic {{username}} {{password}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "call": {
+    "phoneNumber": "{{ussdCode}}"
+  }
+}
+
+### Send single-shot USSD code and get reply
+# @name sendUssd
+# Requires Android 8.0+; not suitable for USSD menus.
+POST {{baseUrl}}/ussd
+Authorization: Basic {{username}} {{password}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "code": "{{ussdCode}}"
+}
+
+### End active call
+# @name endCall
+# WARNING: Ends the currently ringing or active call.
+DELETE {{baseUrl}}/calls
+Authorization: Basic {{username}} {{password}}
+Accept: application/json
+
+### List webhooks
+# @name listWebhooks
+GET {{baseUrl}}/webhooks
+Authorization: Basic {{username}} {{password}}
+Accept: application/json
+
+### Create webhook
+# @name createWebhook
+# Omit id to create; provide an existing id to replace.
+POST {{baseUrl}}/webhooks
+Authorization: Basic {{username}} {{password}}
+Content-Type: application/json
+Accept: application/json
+
+{
+  "event": "call:started",
+  "url": "{{webhookUrl}}"
+}
+
+### Delete webhook created above
+# @name deleteWebhook
+# Requires createWebhook to have been sent first.
+DELETE {{baseUrl}}/webhooks/{{createWebhook.response.body.$.id}}
+Authorization: Basic {{username}} {{password}}
+Accept: application/json
